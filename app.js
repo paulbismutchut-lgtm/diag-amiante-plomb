@@ -755,6 +755,25 @@ async function imgSize(blob) {
     } catch (e2) { return { w: 1000, h: 750 }; }
   }
 }
+function drawMarkers(ctx, W, H, list) {
+  list.forEach((m) => {
+    const x = m.plan.x * W;
+    const y = m.plan.y * H;
+    const r = Math.max(14, W * 0.018);
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(179,38,30,0.92)';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold ' + Math.max(16, Math.round(W * 0.028)) + 'px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(m.ref, x, y);
+  });
+}
 async function buildDocxBlob(ch) {
   if (!window.JSZip) throw new Error('JSZip indisponible');
   if (!window.pdfjsLib) throw new Error('lecteur PDF indisponible');
@@ -769,10 +788,20 @@ async function buildDocxBlob(ch) {
     if (!rec) continue;
     if (pl.kind === 'image') {
       imgN++;
-      const ext = rec.blob.type === 'image/png' ? 'png' : 'jpg';
-      const name = 'image' + imgN + '.' + ext;
-      zip.file('word/media/' + name, rec.blob);
+      const name = 'image' + imgN + '.jpg';
       const sz = await imgSize(rec.blob);
+      let outBlob = rec.blob;
+      try {
+        const bmp = await createImageBitmap(rec.blob);
+        const canvas = document.createElement('canvas');
+        canvas.width = sz.w;
+        canvas.height = sz.h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(bmp, 0, 0, sz.w, sz.h);
+        drawMarkers(ctx, sz.w, sz.h, markers.filter((m) => m.plan.page === 1));
+        outBlob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
+      } catch (e) { /* image telle quelle si le décodage échoue */ }
+      zip.file('word/media/' + name, outBlob || rec.blob);
       const cx = 5943600;
       images.push({
         relId: 'rIdImg' + imgN, name, cx, cy: Math.round(cx * sz.h / sz.w), planId: pl.id, planName: pl.name, page: 1,
@@ -794,24 +823,7 @@ async function buildDocxBlob(ch) {
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
       await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-      const ctx = canvas.getContext('2d');
-      markers.filter((m) => m.plan.page === pageNum).forEach((m) => {
-        const x = m.plan.x * canvas.width;
-        const y = m.plan.y * canvas.height;
-        const r = Math.max(14, canvas.width * 0.018);
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(179,38,30,0.92)';
-        ctx.fill();
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = '#ffffff';
-        ctx.stroke();
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold ' + Math.max(16, Math.round(canvas.width * 0.028)) + 'px Arial';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(m.ref, x, y);
-      });
+      drawMarkers(canvas.getContext('2d'), canvas.width, canvas.height, markers.filter((m) => m.plan.page === pageNum));
       const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
       if (!blob) continue;
       imgN++;
@@ -871,6 +883,9 @@ async function buildDocxBlob(ch) {
       t += '<w:tr>' + wCell(pr.ref, false) + wCell(pr.materiau || '', false) + wCell(pr.pieceNom || '', false) + wPhotoCell(pr.photoMedia) + '</w:tr>';
     });
     body.push(t + '</w:tbl>');
+    const locs = ch.prelevements.filter((p) => p.plan)
+      .map((p) => p.ref + ' → « ' + (planName(ch, p.plan.planId) || '?') + ' » p.' + p.plan.page + ' (' + Math.round(p.plan.x * 100) + '%, ' + Math.round(p.plan.y * 100) + '%)');
+    if (locs.length) body.push(wP('Localisations sur plan : ' + locs.join(' ; ')));
   } else body.push(wP('Aucun prélèvement.'));
   body.push(wP(''));
   body.push(wP('3. Repérage par pièce', 'Heading1'));

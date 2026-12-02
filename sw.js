@@ -1,4 +1,4 @@
-const CACHE = 'diag-travaux-v12';
+const CACHE = 'diag-travaux-v13';
 const ASSETS = [
   './',
   './index.html',
