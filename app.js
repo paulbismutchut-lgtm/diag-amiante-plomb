@@ -21,6 +21,12 @@ const MATERIAUX_PRELEVEMENT = [
   'Étanchéité bitumineuse'
 ];
 const LOCALISATIONS_PLOMB = ['Sol', 'Plafond', 'Façade', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P'];
+const ETAGES = ['Sous-sol', 'Rez-de-chaussée', 'R+1', 'R+2', 'R+3'];
+const PAROIS = ['Porte + bâti', 'Bâti de porte', 'Porte', 'Mur', 'Plinthes', 'Plafond', 'Moulure au plafond', 'Fenêtre + bâti', 'Bâti de fenêtre', 'Fenêtre', 'Volet', 'Garde-corps', 'Embrasure', 'Allège', 'Escalier', 'Limon escalier', 'Marche', 'Contremarche', 'Main courante', 'Barreaudage', 'Placard', 'Façade', 'Soubassement'];
+const SUPPORTS = ['Plâtre', 'Béton', 'Bois', 'Métal'];
+const ETATS_MESURE = ['Bon', 'Dégradé', 'Ecaillé'];
+const VALEURS = [];
+for (let i = 0; i <= 23; i++) VALEURS.push((i / 10).toFixed(1));
 
 let DB = load();
 let PENDING_PHOTO = null;
@@ -34,7 +40,10 @@ function load() {
   try {
     const raw = localStorage.getItem(LS_KEY);
     const db = raw ? JSON.parse(raw) : { chantiers: [] };
-    db.chantiers.forEach((c) => { if (!c.plans) c.plans = []; });
+    db.chantiers.forEach((c) => {
+      if (!c.plans) c.plans = [];
+      c.plans.forEach((pl) => { if (!pl.kind) pl.kind = 'pdf'; });
+    });
     return db;
   } catch (e) { return { chantiers: [] }; }
 }
@@ -158,6 +167,7 @@ function allPhotoRefs(ch) {
     p.elements.forEach((e) => (e.photos || []).forEach((id) => refs.push(id)));
     p.plombMesures.forEach((m) => (m.photos || []).forEach((id) => refs.push(id)));
   });
+  ch.prelevements.forEach((pr) => (pr.photos || []).forEach((id) => refs.push(id)));
   return refs;
 }
 function removePhotoEverywhere(ch, id) {
@@ -165,6 +175,7 @@ function removePhotoEverywhere(ch, id) {
     p.elements.forEach((e) => { e.photos = (e.photos || []).filter((x) => x !== id); });
     p.plombMesures.forEach((m) => { m.photos = (m.photos || []).filter((x) => x !== id); });
   });
+  ch.prelevements.forEach((pr) => { pr.photos = (pr.photos || []).filter((x) => x !== id); });
 }
 function cleanupPhotos(ch, beforeRefs) {
   const after = new Set(allPhotoRefs(ch));
@@ -272,7 +283,7 @@ function screenDashboard(ch) {
     <div class="stat ${maxPlomb >= SEUIL_PLOMB ? 'bad' : ''}"><b>${maxPlomb ? maxPlomb.toFixed(2) : '—'}</b><span>max plomb (mg/cm²)</span></div>
   </section>
   <nav class="menu">
-    <button type="button" class="menu-btn" data-action="goto" data-hash="#/chantier/${ch.id}/pieces">Pièces &amp; repérage</button>
+    <button type="button" class="menu-btn" data-action="goto" data-hash="#/chantier/${ch.id}/pieces">Pièces et repérage plomb</button>
     <button type="button" class="menu-btn" data-action="goto" data-hash="#/chantier/${ch.id}/prelevements">Prélèvements (${enAttente} en attente)</button>
     <button type="button" class="menu-btn" data-action="goto" data-hash="#/chantier/${ch.id}/plans">Plans PDF (${ch.plans.length})</button>
     <button type="button" class="menu-btn" data-action="goto" data-hash="#/chantier/${ch.id}/photos">Photos (${allPhotoRefs(ch).length})</button>
@@ -287,6 +298,17 @@ function screenPieces(ch) {
   <section class="card">
     <div class="card-head"><h3>Ajouter une pièce</h3></div>
     <form data-form="piece" data-id="${ch.id}">
+      <div class="grid2">
+        <div><label>Bâtiment</label><input name="batiment" placeholder="ex: Bâtiment A"></div>
+        <div><label>Étage</label>
+          <select name="etage" id="p-etage">
+            <option value="">(choisir…)</option>
+            ${ETAGES.map((e) => `<option>${esc(e)}</option>`).join('')}
+            <option value="__autre">Autre (à préciser)…</option>
+          </select>
+          <input name="etageAutre" id="p-etage-autre" placeholder="Précisez l'étage" style="display:none;margin-top:6px">
+        </div>
+      </div>
       <div class="grid2">
         <div><label>Nom de la pièce</label><input name="nom" required placeholder="ex: Séjour, Chambre 1"></div>
         <div><label>Surface (m²)</label><input name="surface" inputmode="decimal" placeholder="ex: 18"></div>
@@ -303,9 +325,9 @@ function screenPieces(ch) {
         <button type="button" class="list-item" data-action="open-piece" data-id="${ch.id}" data-pid="${p.id}">
           <span class="li-main">
             <strong>${esc(p.nom)}</strong>
-            <span class="li-sub">${p.surface ? esc(p.surface) + ' m² · ' : ''}${p.elements.length} matériau(x) · ${p.plombMesures.length} mesure(s) plomb</span>
+            <span class="li-sub">${[p.batiment ? 'Bât. ' + esc(p.batiment) : '', p.etage ? esc(p.etage) : '', p.surface ? esc(p.surface) + ' m²' : ''].filter(Boolean).join(' · ') || '—'}</span>
+            <span class="li-sub">${p.plombMesures.length} mesure(s) plomb</span>
           </span>
-          <span class="li-stats">${p.amianteEffectue ? '<span class="chip ok">repérage OK</span>' : ''}</span>
         </button>
         <button type="button" class="del" data-action="del-piece" data-id="${ch.id}" data-pid="${p.id}" title="Supprimer la pièce">×</button>
       </li>`).join('')}
@@ -319,45 +341,7 @@ function screenPiece(ch, pid) {
   return `
   <section class="card">
     <div class="card-head"><h3>${esc(p.nom)}</h3>${p.surface ? `<span class="chip">${esc(p.surface)} m²</span>` : ''}</div>
-    <label class="check"><input type="checkbox" data-action="toggle-amiante" data-id="${ch.id}" data-pid="${pid}" ${p.amianteEffectue ? 'checked' : ''}> Repérage amiante effectué dans cette pièce</label>
-  </section>
-
-  <section class="card">
-    <div class="card-head"><h3>Amiante — matériaux repérés (${p.elements.length})</h3></div>
-    <form data-form="element" data-id="${ch.id}" data-pid="${pid}">
-      <label>Catégorie de matériau</label>
-      <select name="categorie" id="el-categorie">
-        ${MATERIAUX_PRELEVEMENT.map((m) => `<option>${esc(m)}</option>`).join('')}
-        <option value="__autre">Autre (préciser)…</option>
-      </select>
-      <input name="categorieAutre" id="el-categorie-autre" placeholder="Précisez le matériau" style="display:none;margin-top:6px">
-      <label>Description / localisation précise</label>
-      <textarea name="description" rows="2" placeholder="ex: faux plafond au-dessus du lavabo"></textarea>
-      <div class="grid2">
-        <div><label>État de conservation</label><select name="etat">${ETATS.map((e) => `<option>${e}</option>`).join('')}</select></div>
-        <div><label class="check"><input type="checkbox" name="prelevement"> Prélèvement envoyé au labo</label></div>
-      </div>
-      <label>Commentaire</label>
-      <textarea name="commentaire" rows="2"></textarea>
-      <div class="row end"><button type="button" class="btn primary" data-action="add-element">Ajouter le matériau</button></div>
-    </form>
-    <ul class="list">
-    ${p.elements.map((e) => {
-      const prel = e.prelevementRef ? getPrel(ch, e.prelevementRef) : null;
-      return `
-      <li class="block">
-        <div class="el-head"><strong>${esc(e.categorie)}</strong> ${prel ? badgeResultat(prel.resultat) : ''}</div>
-        ${e.description ? `<p class="li-sub" style="margin:4px 0">${esc(e.description)}</p>` : ''}
-        <p class="li-sub" style="margin:2px 0">État : <b>${esc(e.etat || '—')}</b>${prel ? ` · Prélèvement <b>${esc(prel.ref)}</b>` : ''}</p>
-        ${e.commentaire ? `<p class="li-sub" style="margin:2px 0">${esc(e.commentaire)}</p>` : ''}
-        <div class="thumbs">${(e.photos || []).map((id) => `<img data-photoid="${id}" data-action="view-photo" data-photo="${id}" alt="photo">`).join('')}</div>
-        <div class="row">
-          <button type="button" class="btn ghost sm" data-action="element-photo" data-id="${ch.id}" data-pid="${pid}" data-eid="${e.id}">+ Photo</button>
-          <button type="button" class="btn ghost sm danger" data-action="del-element" data-id="${ch.id}" data-pid="${pid}" data-eid="${e.id}">Supprimer</button>
-        </div>
-      </li>`;
-    }).join('')}
-    </ul>
+    <p class="li-sub" style="margin:0">${[p.batiment ? 'Bâtiment ' + esc(p.batiment) : '', p.etage ? 'Étage ' + esc(p.etage) : ''].filter(Boolean).join(' · ') || '—'}</p>
   </section>
 
   <section class="card">
@@ -372,14 +356,40 @@ function screenPiece(ch, pid) {
           </select>
           <input name="zoneAutre" id="m-zone-autre" placeholder="Précisez la zone" style="display:none;margin-top:6px">
         </div>
-        <div><label>Localisation / paroi</label><input name="localisation" placeholder="ex: mur nord, fenêtre"></div>
+        <div><label>Localisation / paroi</label>
+          <select name="localisation" id="m-localisation">
+            <option value="">(choisir…)</option>
+            ${PAROIS.map((l) => `<option>${esc(l)}</option>`).join('')}
+            <option value="__autre">Autre (à préciser)…</option>
+          </select>
+          <input name="localisationAutre" id="m-localisation-autre" placeholder="Précisez la paroi" style="display:none;margin-top:6px">
+        </div>
       </div>
       <div class="grid2">
-        <div><label>Support / revêtement</label><input name="support" placeholder="ex: peinture sur plâtre"></div>
-        <div><label>N° appareil XRF</label><input name="appareil" placeholder="ex: XRF-207"></div>
+        <div><label>Support / revêtement</label>
+          <select name="support" id="m-support">
+            <option value="">(choisir…)</option>
+            ${SUPPORTS.map((s) => `<option>${esc(s)}</option>`).join('')}
+            <option value="__autre">Autre (à préciser)…</option>
+          </select>
+          <input name="supportAutre" id="m-support-autre" placeholder="Précisez le support" style="display:none;margin-top:6px">
+        </div>
+        <div><label>Valeur (mg/cm²)</label>
+          <select name="valeur" id="m-valeur">
+            <option value="">(choisir…)</option>
+            ${VALEURS.map((v) => `<option value="${v}">${v}</option>`).join('')}
+            <option value="__autre">Autre (à préciser)…</option>
+          </select>
+          <input name="valeurAutre" id="m-valeur-autre" type="number" step="0.01" min="0" placeholder="valeur en mg/cm²" style="display:none;margin-top:6px">
+        </div>
       </div>
-      <label>Valeur (mg/cm²)</label>
-      <input name="valeur" type="number" step="0.01" min="0" required placeholder="ex: 2.4">
+      <label>État</label>
+      <select name="etat" id="m-etat">
+        <option value="">(choisir…)</option>
+        ${ETATS_MESURE.map((e) => `<option>${esc(e)}</option>`).join('')}
+        <option value="__autre">Autre (à préciser)…</option>
+      </select>
+      <input name="etatAutre" id="m-etat-autre" placeholder="Précisez l'état" style="display:none;margin-top:6px">
       <label>Commentaire</label>
       <textarea name="commentaire" rows="2"></textarea>
       <div class="row end"><button type="button" class="btn primary" data-action="add-mesure">Ajouter la mesure</button></div>
@@ -390,8 +400,8 @@ function screenPiece(ch, pid) {
       const dep = val >= SEUIL_PLOMB;
       return `
       <li class="block">
-        <div class="el-head"><strong>${esc((m.zone ? 'Zone ' + m.zone + (m.localisation ? ' — ' : '') : '') + (m.localisation || 'Mesure'))}</strong>${dep ? '<span class="badge bad">≥ 1 mg/cm²</span>' : '<span class="badge ok">&lt; 1 mg/cm²</span>'}</div>
-        <p class="li-sub" style="margin:4px 0"><b>${val.toFixed(2)} mg/cm²</b>${m.support ? ' · ' + esc(m.support) : ''}${m.appareil ? ' · appareil ' + esc(m.appareil) : ''}</p>
+        <div class="el-head"><strong>${esc((m.zone ? 'Zone ' + m.zone + ' — ' : '') + (m.localisation || 'Mesure'))}</strong>${dep ? '<span class="badge bad">≥ 1 mg/cm²</span>' : '<span class="badge ok">&lt; 1 mg/cm²</span>'}</div>
+        <p class="li-sub" style="margin:4px 0"><b>${val.toFixed(2)} mg/cm²</b>${m.support ? ' · ' + esc(m.support) : ''}${m.etat ? ' · état : ' + esc(m.etat) : ''}</p>
         ${m.commentaire ? `<p class="li-sub" style="margin:2px 0">${esc(m.commentaire)}</p>` : ''}
         <div class="thumbs">${(m.photos || []).map((id) => `<img data-photoid="${id}" data-action="view-photo" data-photo="${id}" alt="photo">`).join('')}</div>
         <div class="row">
@@ -453,7 +463,11 @@ function screenPrelevements(ch) {
             </select>
           </div>
         </div>
-        <div class="row"><button type="button" class="btn ghost sm danger" data-action="del-prelevement" data-id="${ch.id}" data-ref="${esc(p.ref)}">Supprimer</button></div>
+        <div class="thumbs">${(p.photos || []).map((id) => `<img data-photoid="${id}" data-action="view-photo" data-photo="${id}" alt="photo">`).join('')}</div>
+        <div class="row">
+          <button type="button" class="btn ghost sm" data-action="prelevement-photo" data-id="${ch.id}" data-ref="${esc(p.ref)}">+ Photo</button>
+          <button type="button" class="btn ghost sm danger" data-action="del-prelevement" data-id="${ch.id}" data-ref="${esc(p.ref)}">Supprimer</button>
+        </div>
       </li>`).join('')}
     </ul>`}
   </section>`;
@@ -488,7 +502,7 @@ function buildSynthese(ch) {
   L.push('Diagnostiqueur : ' + (ch.diagnostiqueur || '—'));
   L.push('');
   ch.pieces.forEach((p) => {
-    L.push('— Pièce : ' + p.nom + (p.surface ? ' (' + p.surface + ' m²)' : ''));
+    L.push('— Pièce : ' + p.nom + (p.surface ? ' (' + p.surface + ' m²)' : '') + (p.batiment ? ' — bât. ' + p.batiment : '') + (p.etage ? ', étage ' + p.etage : ''));
     L.push('  Amiante : ' + (p.amianteEffectue ? 'repérage effectué' : 'repérage NON effectué'));
     p.elements.forEach((e) => {
       const prel = e.prelevementRef ? getPrel(ch, e.prelevementRef) : null;
@@ -505,7 +519,7 @@ function buildSynthese(ch) {
         const v = parseFloat(m.valeur) || 0;
         const loc = (m.zone ? 'zone ' + m.zone + (m.localisation ? ' — ' : '') : '') + (m.localisation || 'mesure');
         L.push('    • ' + loc + ' : ' + v.toFixed(2) + ' mg/cm²' +
-          (m.support ? ' (' + m.support + ')' : '') + (v >= SEUIL_PLOMB ? '  [≥ ' + SEUIL_PLOMB + ' mg/cm²]' : ''));
+          (m.support ? ' (' + m.support + ')' : '') + (m.etat ? ' | état : ' + m.etat : '') + (v >= SEUIL_PLOMB ? '  [≥ ' + SEUIL_PLOMB + ' mg/cm²]' : ''));
       });
     } else {
       L.push('  Plomb : aucune mesure');
@@ -548,16 +562,16 @@ function screenPlans(ch) {
   <section class="card">
     <div class="card-head"><h3>Plans du chantier (${ch.plans.length})</h3></div>
     <div class="row" style="margin-top:0">
-      <button type="button" class="btn primary sm" data-action="upload-plan" data-id="${ch.id}">+ Importer un plan (PDF)</button>
+      <button type="button" class="btn primary sm" data-action="upload-plan" data-id="${ch.id}">+ Importer un plan (PDF ou image)</button>
     </div>
-    ${ch.plans.length === 0 ? '<p class="empty">Aucun plan. Importez un PDF (plan de masse, plan de niveau, coupe…) pour localiser les prélèvements en touchant le plan.</p>' : `
+    ${ch.plans.length === 0 ? '<p class="empty">Aucun plan. Importez un PDF (plan de masse, plan de niveau, coupe…) ou une photo (plan pris en photo) pour localiser les prélèvements en touchant le plan.</p>' : `
     <ul class="list">
       ${ch.plans.map((pl) => `
       <li>
         <button type="button" class="list-item" data-action="open-plan" data-id="${ch.id}" data-planid="${pl.id}">
           <span class="li-main">
             <strong>${esc(pl.name)}</strong>
-            <span class="li-sub">${pl.pageCount} page(s) · ${nbMarkers(ch, pl.id)} prélèvement(s) localisé(s)</span>
+            <span class="li-sub">${pl.kind === 'image' ? 'image' : pl.pageCount + ' page(s)'} · ${nbMarkers(ch, pl.id)} prélèvement(s) localisé(s)</span>
           </span>
         </button>
         <button type="button" class="del" data-action="del-plan" data-id="${ch.id}" data-planid="${pl.id}" title="Supprimer le plan">×</button>
@@ -595,18 +609,67 @@ function prelPlanPick(pos) {
   }
 }
 async function mountPlanViewer(container, ch, planId, opts) {
-  if (!window.pdfjsLib) { container.innerHTML = '<p class="empty">Lecteur PDF indisponible (vendor/pdf.min.js manquant).</p>'; return; }
   const pl = (ch.plans || []).find((x) => x.id === planId);
   if (!pl) { container.innerHTML = '<p class="empty">Plan introuvable.</p>'; return; }
   container.innerHTML = '<p class="empty">Chargement du plan…</p>';
+  const markers = ch.prelevements.filter((p) => p.plan && p.plan.planId === planId);
+  const finishPage = (wrap, overlay, pageNum) => {
+    markers.filter((mk) => mk.plan.page === pageNum).forEach((mk) => {
+      const dot = document.createElement('button');
+      dot.type = 'button';
+      dot.className = 'plan-marker';
+      dot.style.left = (mk.plan.x * 100) + '%';
+      dot.style.top = (mk.plan.y * 100) + '%';
+      dot.textContent = mk.ref;
+      dot.title = 'Retirer la localisation de ' + mk.ref;
+      dot.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (opts.interactive) return;
+        if (confirm('Retirer la localisation du prélèvement ' + mk.ref + ' sur ce plan ?')) {
+          mk.plan = null;
+          save();
+          render();
+        }
+      });
+      overlay.appendChild(dot);
+    });
+    if (opts.interactive) {
+      overlay.addEventListener('click', (ev) => {
+        const rect = overlay.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        let x = (ev.clientX - rect.left) / rect.width;
+        let y = (ev.clientY - rect.top) / rect.height;
+        if (!isFinite(x) || !isFinite(y)) return;
+        x = Math.min(1, Math.max(0, x));
+        y = Math.min(1, Math.max(0, y));
+        opts.onPick({ planId, page: pageNum, x, y });
+      });
+    }
+  };
   try {
     const rec = await getFile(pl.fileId);
-    if (!rec) throw new Error('fichier PDF introuvable');
+    if (!rec) throw new Error('fichier introuvable');
+    container.innerHTML = '';
+    if (pl.kind === 'image') {
+      const wrap = document.createElement('div');
+      wrap.className = 'plan-page';
+      wrap.dataset.page = '1';
+      const img = document.createElement('img');
+      img.style.width = '100%';
+      img.style.display = 'block';
+      img.src = URL.createObjectURL(rec.blob);
+      const overlay = document.createElement('div');
+      overlay.className = 'plan-overlay';
+      wrap.appendChild(img);
+      wrap.appendChild(overlay);
+      finishPage(wrap, overlay, 1);
+      container.appendChild(wrap);
+      return;
+    }
+    if (!window.pdfjsLib) { container.innerHTML = '<p class="empty">Lecteur PDF indisponible (vendor/pdf.min.js manquant).</p>'; return; }
     const buf = await rec.blob.arrayBuffer();
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
     const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
-    container.innerHTML = '';
-    const markers = ch.prelevements.filter((p) => p.plan && p.plan.planId === planId);
     for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
       const page = await pdf.getPage(pageNum);
       const base = page.getViewport({ scale: 1 });
@@ -623,41 +686,11 @@ async function mountPlanViewer(container, ch, planId, opts) {
       overlay.className = 'plan-overlay';
       wrap.appendChild(canvas);
       wrap.appendChild(overlay);
-      markers.filter((mk) => mk.plan.page === pageNum).forEach((mk) => {
-        const dot = document.createElement('button');
-        dot.type = 'button';
-        dot.className = 'plan-marker';
-        dot.style.left = (mk.plan.x * 100) + '%';
-        dot.style.top = (mk.plan.y * 100) + '%';
-        dot.textContent = mk.ref;
-        dot.title = 'Retirer la localisation de ' + mk.ref;
-        dot.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          if (opts.interactive) return;
-          if (confirm('Retirer la localisation du prélèvement ' + mk.ref + ' sur ce plan ?')) {
-            mk.plan = null;
-            save();
-            render();
-          }
-        });
-        overlay.appendChild(dot);
-      });
-      if (opts.interactive) {
-        overlay.addEventListener('click', (ev) => {
-          const rect = overlay.getBoundingClientRect();
-          if (!rect.width || !rect.height) return;
-          let x = (ev.clientX - rect.left) / rect.width;
-          let y = (ev.clientY - rect.top) / rect.height;
-          if (!isFinite(x) || !isFinite(y)) return;
-          x = Math.min(1, Math.max(0, x));
-          y = Math.min(1, Math.max(0, y));
-          opts.onPick({ planId, page: pageNum, x, y });
-        });
-      }
+      finishPage(wrap, overlay, pageNum);
       container.appendChild(wrap);
     }
   } catch (e) {
-    container.innerHTML = '<p class="empty">Erreur de lecture du PDF : ' + esc(e.message) + '</p>';
+    container.innerHTML = '<p class="empty">Erreur de lecture du plan : ' + esc(e.message) + '</p>';
   }
 }
 
@@ -673,37 +706,81 @@ function wCell(txt, bold) {
   return '<w:tc><w:tcPr><w:tcW w:w="0" w:type="auto"/></w:tcPr><w:p><w:r><w:rPr>' + (bold ? '<w:b/>' : '') + '</w:rPr><w:t xml:space="preserve">' + xmlEsc(txt) + '</w:t></w:r></w:p></w:tc>';
 }
 function wTbl(headers, rows) {
-  const borders = '<w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((b) => '<w:' + b + ' w:val="single" w:sz="4" w:space="0" w:color="999999"/>').join('') + '</w:tblBorders>';
-  let s = '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>' + borders + '<w:tblLayout w:type="fixed"/></w:tblPr>';
+  let s = wTblOpen();
   s += '<w:tr>' + headers.map((h) => wCell(h, true)).join('') + '</w:tr>';
   rows.forEach((r) => { s += '<w:tr>' + r.map((c) => wCell(c, false)).join('') + '</w:tr>'; });
   return s + '</w:tbl>';
 }
-function wImagePara(relId, cx, cy, docPrId, name) {
-  return '<w:p><w:r><w:drawing>' +
+let docPrCounter = 100;
+function wDrawing(relId, cx, cy, name) {
+  const id = ++docPrCounter;
+  return '<w:r><w:drawing>' +
     '<wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">' +
     '<wp:extent cx="' + cx + '" cy="' + cy + '"/>' +
     '<wp:effectExtent l="0" t="0" r="0" b="0"/>' +
-    '<wp:docPr id="' + docPrId + '" name="' + xmlEsc(name) + '"/>' +
+    '<wp:docPr id="' + id + '" name="' + xmlEsc(name) + '"/>' +
     '<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>' +
     '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
     '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
-    '<pic:nvPicPr><pic:cNvPr id="' + docPrId + '" name="' + xmlEsc(name) + '"/><pic:cNvPicPr/></pic:nvPicPr>' +
+    '<pic:nvPicPr><pic:cNvPr id="' + id + '" name="' + xmlEsc(name) + '"/><pic:cNvPicPr/></pic:nvPicPr>' +
     '<pic:blipFill><a:blip r:embed="' + relId + '"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
     '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>' +
-    '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+    '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+}
+function wImagePara(relId, cx, cy, name) {
+  return '<w:p>' + wDrawing(relId, cx, cy, name) + '</w:p>';
+}
+function wPhotoCell(mediaList) {
+  if (!mediaList || !mediaList.length) return wCell('—', false);
+  const paras = mediaList.map((im) => '<w:p>' + wDrawing(im.relId, im.cx, im.cy, im.name) + '</w:p>').join('');
+  return '<w:tc><w:tcPr><w:tcW w:w="1500" w:type="dxa"/></w:tcPr>' + paras + '</w:tc>';
+}
+const W_BORDERS = '<w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map((b) => '<w:' + b + ' w:val="single" w:sz="4" w:space="0" w:color="999999"/>').join('') + '</w:tblBorders>';
+function wTblOpen() {
+  return '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>' + W_BORDERS + '<w:tblLayout w:type="fixed"/></w:tblPr>';
+}
+async function imgSize(blob) {
+  try {
+    const bmp = await Promise.race([createImageBitmap(blob), new Promise((_, rej) => setTimeout(() => rej(new Error('delai')), 5000))]);
+    return { w: bmp.width, h: bmp.height };
+  } catch (e) {
+    try {
+      const url = URL.createObjectURL(blob);
+      const img = await Promise.race([
+        new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('delai')), 5000))
+      ]);
+      URL.revokeObjectURL(url);
+      return { w: img.naturalWidth || 1000, h: img.naturalHeight || 750 };
+    } catch (e2) { return { w: 1000, h: 750 }; }
+  }
 }
 async function buildDocxBlob(ch) {
   if (!window.JSZip) throw new Error('JSZip indisponible');
   if (!window.pdfjsLib) throw new Error('lecteur PDF indisponible');
   const zip = new JSZip();
   const images = [];
+  const imgRels = [];
   let imgN = 0;
   for (const pl of (ch.plans || [])) {
     const markers = ch.prelevements.filter((p) => p.plan && p.plan.planId === pl.id);
     if (!markers.length) continue;
     const rec = await getFile(pl.fileId);
     if (!rec) continue;
+    if (pl.kind === 'image') {
+      imgN++;
+      const ext = rec.blob.type === 'image/png' ? 'png' : 'jpg';
+      const name = 'image' + imgN + '.' + ext;
+      zip.file('word/media/' + name, rec.blob);
+      const sz = await imgSize(rec.blob);
+      const cx = 5943600;
+      images.push({
+        relId: 'rIdImg' + imgN, name, cx, cy: Math.round(cx * sz.h / sz.w), planId: pl.id, planName: pl.name, page: 1,
+        refs: markers.map((m) => m.ref + ' (' + Math.round(m.plan.x * 100) + '%, ' + Math.round(m.plan.y * 100) + '%)').join(', ')
+      });
+      imgRels.push({ relId: 'rIdImg' + imgN, name });
+      continue;
+    }
     const buf = await rec.blob.arrayBuffer();
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
     const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
@@ -746,7 +823,30 @@ async function buildDocxBlob(ch) {
         relId: 'rIdImg' + imgN, name, cx, cy, planId: pl.id, planName: pl.name, page: pageNum,
         refs: markers.filter((m) => m.plan.page === pageNum).map((m) => m.ref + ' (' + Math.round(m.plan.x * 100) + '%, ' + Math.round(m.plan.y * 100) + '%)').join(', ')
       });
+      imgRels.push({ relId: 'rIdImg' + imgN, name });
     }
+  }
+  // photos (prélèvements, mesures, matériaux) -> media du docx
+  const photoMediaOf = async (photoIds) => {
+    const out = [];
+    for (const pid of (photoIds || [])) {
+      const b = await getPhoto(pid).catch(() => null);
+      if (!b) continue;
+      imgN++;
+      const ext = b.type === 'image/png' ? 'png' : 'jpg';
+      const name = 'image' + imgN + '.' + ext;
+      zip.file('word/media/' + name, b);
+      const sz = await imgSize(b);
+      const cx = 822960;
+      out.push({ relId: 'rIdImg' + imgN, name, cx, cy: Math.round(cx * sz.h / sz.w) });
+      imgRels.push({ relId: 'rIdImg' + imgN, name });
+    }
+    return out;
+  };
+  for (const pr of ch.prelevements) pr.photoMedia = await photoMediaOf(pr.photos);
+  for (const pc of ch.pieces) {
+    for (const m of pc.plombMesures) m.photoMedia = await photoMediaOf(m.photos);
+    for (const el of pc.elements) el.photoMedia = await photoMediaOf(el.photos);
   }
   const body = [];
   body.push(wP('RELEVÉ DE REPÉRAGE AMIANTE & PLOMB — AVANT TRAVAUX', 'Heading1'));
@@ -765,48 +865,65 @@ async function buildDocxBlob(ch) {
   body.push(wP(''));
   body.push(wP('2. Prélèvements', 'Heading1'));
   if (ch.prelevements.length) {
-    body.push(wTbl(['Réf.', 'Matériau', 'Description', 'Pièce', 'Date', 'Laboratoire', 'Résultat', 'Localisation plan'],
-      ch.prelevements.slice().sort((a, b) => a.ref.localeCompare(b.ref)).map((pr) => [
-        pr.ref, pr.materiau || '', pr.description || '', pr.pieceNom || '', fmtDate(pr.datePrel), pr.labo || '',
-        RESULTATS[pr.resultat] || pr.resultat || '',
-        pr.plan ? planName(ch, pr.plan.planId) + ' — p.' + pr.plan.page + ' (' + Math.round(pr.plan.x * 100) + '%, ' + Math.round(pr.plan.y * 100) + '%)' : ''
-      ])));
+    let t = wTblOpen();
+    t += '<w:tr>' + ['Réf.', 'Matériau', 'Pièce', 'Photos'].map((h) => wCell(h, true)).join('') + '</w:tr>';
+    ch.prelevements.slice().sort((a, b) => a.ref.localeCompare(b.ref)).forEach((pr) => {
+      t += '<w:tr>' + wCell(pr.ref, false) + wCell(pr.materiau || '', false) + wCell(pr.pieceNom || '', false) + wPhotoCell(pr.photoMedia) + '</w:tr>';
+    });
+    body.push(t + '</w:tbl>');
   } else body.push(wP('Aucun prélèvement.'));
   body.push(wP(''));
   body.push(wP('3. Repérage par pièce', 'Heading1'));
   ch.pieces.forEach((pc) => {
-    body.push(wP('Pièce : ' + pc.nom + (pc.surface ? ' (' + pc.surface + ' m²)' : ''), 'Heading2'));
-    body.push(wP('Amiante : ' + (pc.amianteEffectue ? 'repérage effectué' : 'repérage NON effectué')));
+    body.push(wP('Pièce : ' + pc.nom + (pc.surface ? ' (' + pc.surface + ' m²)' : '') + (pc.batiment ? ' — bâtiment ' + pc.batiment : '') + (pc.etage ? ', étage ' + pc.etage : ''), 'Heading2'));
     if (pc.elements.length) {
-      body.push(wTbl(['Catégorie', 'Description', 'État', 'Prélèvement', 'Résultat labo', 'Photos'],
+      body.push(wP('Amiante — matériaux repérés :'));
+      body.push(wTbl(['Catégorie', 'Description', 'État', 'Commentaire', 'Prélèvement', 'Résultat labo', 'Photos'],
         pc.elements.map((e) => {
           const prel = e.prelevementRef ? getPrel(ch, e.prelevementRef) : null;
-          return [e.categorie || '', e.description || '', e.etat || '', prel ? prel.ref : '—', prel ? (RESULTATS[prel.resultat] || '') : '—', String((e.photos || []).length)];
+          return [e.categorie || '', e.description || '', e.etat || '', e.commentaire || '', prel ? prel.ref : '—', prel ? (RESULTATS[prel.resultat] || '') : '—', String((e.photos || []).length)];
         })));
-    } else body.push(wP('Aucun matériau repéré.'));
+    }
     if (pc.plombMesures.length) {
-      body.push(wP('Plomb (seuil ' + SEUIL_PLOMB + ' mg/cm²) :'));
-      body.push(wTbl(['Zone', 'Localisation', 'Support', 'Appareil', 'Valeur (mg/cm²)', 'Seuil'],
-        pc.plombMesures.map((m) => {
-          const v = parseFloat(m.valeur) || 0;
-          return [m.zone || '', m.localisation || '', m.support || '', m.appareil || '', v.toFixed(2), v >= SEUIL_PLOMB ? 'DÉPASSÉ' : 'OK'];
-        })));
+      body.push(wP('Plomb — mesures XRF (seuil ' + SEUIL_PLOMB + ' mg/cm²) :'));
+      let t = wTblOpen();
+      t += '<w:tr>' + ['Zone', 'Localisation', 'Support', 'Valeur (mg/cm²)', 'État', 'Commentaire', 'Photos'].map((h) => wCell(h, true)).join('') + '</w:tr>';
+      pc.plombMesures.forEach((m) => {
+        const v = parseFloat(m.valeur) || 0;
+        t += '<w:tr>' + wCell(m.zone || '', false) + wCell(m.localisation || '', false) + wCell(m.support || '', false) +
+          wCell(v.toFixed(2) + (v >= SEUIL_PLOMB ? ' (DÉPASSÉ)' : ''), false) + wCell(m.etat || '', false) + wCell(m.commentaire || '', false) + wPhotoCell(m.photoMedia) + '</w:tr>';
+      });
+      body.push(t + '</w:tbl>');
     } else body.push(wP('Plomb : aucune mesure.'));
     body.push(wP(''));
   });
-  body.push(wP('4. Plans et localisations des prélèvements', 'Heading1'));
+  body.push(wP('4. Tableau récapitulatif des mesures plomb', 'Heading1'));
+  const allMesures = [];
+  ch.pieces.forEach((pc) => pc.plombMesures.forEach((m) => allMesures.push({ pc, m })));
+  if (allMesures.length) {
+    let t = wTblOpen();
+    t += '<w:tr>' + ['Bâtiment', 'Étage', 'Pièce', 'Zone', 'Localisation', 'Support', 'Valeur', 'Photos'].map((h) => wCell(h, true)).join('') + '</w:tr>';
+    allMesures.forEach(({ pc, m }) => {
+      const v = parseFloat(m.valeur) || 0;
+      t += '<w:tr>' + wCell(pc.batiment || '', false) + wCell(pc.etage || '', false) + wCell(pc.nom || '', false) + wCell(m.zone || '', false) +
+        wCell(m.localisation || '', false) + wCell(m.support || '', false) + wCell(v.toFixed(2) + ' mg/cm²' + (v >= SEUIL_PLOMB ? ' DÉPASSÉ' : ''), false) + wPhotoCell(m.photoMedia) + '</w:tr>';
+    });
+    body.push(t + '</w:tbl>');
+  } else body.push(wP('Aucune mesure plomb.'));
+  body.push(wP(''));
+  body.push(wP('5. Plans et localisations des prélèvements', 'Heading1'));
   if (!(ch.plans || []).length) body.push(wP('Aucun plan importé.'));
   (ch.plans || []).forEach((pl) => {
     const imgs = images.filter((i) => i.planId === pl.id);
     if (!imgs.length) { body.push(wP(pl.name + ' : aucun prélèvement localisé sur ce plan.')); return; }
     body.push(wP(pl.name + ' (' + pl.pageCount + ' page(s))', 'Heading2'));
     imgs.forEach((im) => {
-      body.push(wImagePara(im.relId, im.cx, im.cy, 100 + images.indexOf(im), im.name));
+      body.push(wImagePara(im.relId, im.cx, im.cy, im.name));
       body.push(wP('Page ' + im.page + ' — repères : ' + im.refs));
     });
   });
   body.push(wP(''));
-  body.push(wP('5. Synthèse', 'Heading1'));
+  body.push(wP('6. Synthèse', 'Heading1'));
   buildSynthese(ch).split('\n').forEach((line) => body.push(wP(line === '' ? ' ' : line)));
   body.push(wP(''));
   body.push(wP('Avertissement : relevé terrain d’aide au repérage, à confronter aux résultats du laboratoire accrédité (COFRAC) et à intégrer au rapport réglementaire.'));
@@ -822,7 +939,7 @@ async function buildDocxBlob(ch) {
   const docRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
     '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
-    images.map((im) => '<Relationship Id="' + im.relId + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/' + im.name + '"/>').join('') +
+    imgRels.map((im) => '<Relationship Id="' + im.relId + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/' + im.name + '"/>').join('') +
     '</Relationships>';
   const contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
@@ -894,7 +1011,7 @@ function render() {
       } else if (s === 'edit') {
         html = screenChantierForm(ch); title = 'Modifier le chantier'; sub = ch.ref || '';
       } else if (s === 'pieces') {
-        html = screenPieces(ch); title = 'Pièces'; sub = ch.ref || '';
+        html = screenPieces(ch); title = 'Pièces et repérage plomb'; sub = ch.ref || '';
       } else if (s === 'piece') {
         html = screenPiece(ch, seg[3]);
         const p = getPiece(ch, seg[3]);
@@ -992,7 +1109,9 @@ function dispatch(e) {
       const fd = new FormData(f);
       const nom = (fd.get('nom') || '').trim();
       if (!nom) { alert('Indiquez un nom de pièce.'); return; }
-      c.pieces.push({ id: uid(), nom, surface: fd.get('surface') || '', amianteEffectue: false, elements: [], plombMesures: [] });
+      let etage = fd.get('etage');
+      if (etage === '__autre') etage = (fd.get('etageAutre') || '').trim() || 'Autre';
+      c.pieces.push({ id: uid(), nom, surface: fd.get('surface') || '', batiment: (fd.get('batiment') || '').trim(), etage: etage || '', amianteEffectue: false, elements: [], plombMesures: [] });
       save(); render();
       break;
     }
@@ -1062,6 +1181,10 @@ function dispatch(e) {
       PENDING_PHOTO = { kind: 'mesure', chId: d.id, pid: d.pid, mid: d.mid };
       $('#file-input').click();
       break;
+    case 'prelevement-photo':
+      PENDING_PHOTO = { kind: 'prelevement', chId: d.id, ref: d.ref };
+      $('#file-input').click();
+      break;
     case 'view-photo': openLightbox(d.photo); break;
     case 'close-lightbox': { const lb = $('#lightbox'); if (lb) lb.classList.remove('open'); break; }
     case 'del-photo':
@@ -1077,17 +1200,25 @@ function dispatch(e) {
       const p = c && getPiece(c, f.dataset.pid);
       if (!p) break;
       const fd = new FormData(f);
-      const valeur = parseFloat(fd.get('valeur'));
+      let valeur = fd.get('valeur');
+      if (valeur === '__autre') valeur = fd.get('valeurAutre');
+      valeur = parseFloat(valeur);
       if (isNaN(valeur)) { alert('Indiquez une valeur en mg/cm².'); return; }
       let zone = fd.get('zone');
       if (zone === '__autre') zone = (fd.get('zoneAutre') || '').trim() || 'Autre';
+      let localisation = fd.get('localisation');
+      if (localisation === '__autre') localisation = (fd.get('localisationAutre') || '').trim() || 'Autre';
+      let support = fd.get('support');
+      if (support === '__autre') support = (fd.get('supportAutre') || '').trim() || 'Autre';
+      let etat = fd.get('etat');
+      if (etat === '__autre') etat = (fd.get('etatAutre') || '').trim() || 'Autre';
       p.plombMesures.unshift({
         id: uid(),
         zone: zone || '',
-        localisation: fd.get('localisation') || '',
-        support: fd.get('support') || '',
-        appareil: fd.get('appareil') || '',
+        localisation: localisation || '',
+        support: support || '',
         valeur,
+        etat: etat || '',
         commentaire: fd.get('commentaire') || '',
         photos: []
       });
@@ -1131,9 +1262,12 @@ function dispatch(e) {
     }
     case 'del-prelevement':
       if (ch && confirm('Supprimer le prélèvement ' + d.ref + ' ?')) {
+        const before = allPhotoRefs(ch);
         ch.prelevements = ch.prelevements.filter((p) => p.ref !== d.ref);
         ch.pieces.forEach((p) => p.elements.forEach((e) => { if (e.prelevementRef === d.ref) e.prelevementRef = null; }));
-        save(); render();
+        save();
+        cleanupPhotos(ch, before);
+        render();
       }
       break;
     case 'synth-copy': if (ch) copyText(buildSynthese(ch)); break;
@@ -1220,10 +1354,12 @@ document.addEventListener('change', (e) => {
     if (viewer) mountPlanViewer(viewer, CURRENT_CH, t.value, { interactive: true, onPick: prelPlanPick });
     return;
   }
-  if (t.id === 'prel-materiau' || t.id === 'el-categorie' || t.id === 'm-zone') {
+  if (t.tagName === 'SELECT' && t.id) {
     const autre = document.getElementById(t.id + '-autre');
-    if (autre) autre.style.display = t.value === '__autre' ? 'block' : 'none';
-    return;
+    if (autre) {
+      autre.style.display = t.value === '__autre' ? 'block' : 'none';
+      return;
+    }
   }
   if (t.matches && t.matches('[data-autosave]')) {
     const ch = getChantier(t.dataset.ch);
@@ -1254,14 +1390,19 @@ $('#file-input').addEventListener('change', async (e) => {
   if (!ch) { PENDING_PHOTO = null; return; }
   try {
     const id = await fileToPhotoId(file);
-    const p = getPiece(ch, PENDING_PHOTO.pid);
-    if (p) {
-      if (PENDING_PHOTO.kind === 'element') {
-        const el = p.elements.find((x) => x.id === PENDING_PHOTO.eid);
-        if (el) el.photos.push(id);
-      } else {
-        const m = p.plombMesures.find((x) => x.id === PENDING_PHOTO.mid);
-        if (m) m.photos.push(id);
+    if (PENDING_PHOTO.kind === 'prelevement') {
+      const pr = getPrel(ch, PENDING_PHOTO.ref);
+      if (pr) { if (!pr.photos) pr.photos = []; pr.photos.push(id); }
+    } else {
+      const p = getPiece(ch, PENDING_PHOTO.pid);
+      if (p) {
+        if (PENDING_PHOTO.kind === 'element') {
+          const el = p.elements.find((x) => x.id === PENDING_PHOTO.eid);
+          if (el) el.photos.push(id);
+        } else {
+          const m = p.plombMesures.find((x) => x.id === PENDING_PHOTO.mid);
+          if (m) m.photos.push(id);
+        }
       }
     }
     save();
@@ -1278,13 +1419,18 @@ $('#plan-file-input').addEventListener('change', async (e) => {
   PENDING_PLAN_CH = null;
   if (!file || !ch) return;
   try {
+    const fileId = uid();
+    await putFile(fileId, file);
+    if (file.type.startsWith('image/')) {
+      ch.plans.push({ id: uid(), name: file.name || 'image.jpg', fileId, kind: 'image', pageCount: 1 });
+      save(); render(); toast('Image importée comme plan');
+      return;
+    }
     if (!window.pdfjsLib) throw new Error('lecteur PDF indisponible');
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
     const buf = await file.slice().arrayBuffer();
     const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
-    const fileId = uid();
-    await putFile(fileId, file);
-    ch.plans.push({ id: uid(), name: file.name || 'plan.pdf', fileId, pageCount: pdf.numPages });
+    ch.plans.push({ id: uid(), name: file.name || 'plan.pdf', fileId, kind: 'pdf', pageCount: pdf.numPages });
     save(); render(); toast('Plan importé : ' + pdf.numPages + ' page(s)');
   } catch (err) {
     alert('Import du plan impossible : ' + err.message);
